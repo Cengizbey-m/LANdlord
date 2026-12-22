@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run types
+      - run: npm test
+      - name: The server tests again, against a real PostgreSQL server
+        run: npm test -- --project server --no-file-parallelism
+        env:
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+      - name: The station agent
+        run: python3 -m unittest
+        working-directory: agent
+
+  cluster:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build three versions, the last one broken
+        run: |
+          docker build --tag landlord:one .
+          docker tag landlord:one landlord:two
+          printf 'FROM landlord:one\nCMD ["node", "-e", "process.exit(1)"]\n' | docker build --tag landlord:broken -
+      - name: Start a Kubernetes cluster
+        run: |
+          kind create cluster --wait 120s
+          kind load docker-image landlord:one landlord:two landlord:broken
+      - name: Deploy
+        run: |
+          password=$(openssl rand -hex 16)
+          kubectl create namespace landlord
+          kubectl --namespace landlord create secret generic landlord \
+            --from-literal=POSTGRES_PASSWORD="$password" \
+            --from-literal=DATABASE_URL="postgres://postgres:$password@postgres:5432/postgres" \
+            --from-literal=STAFF_TOKEN="$(openssl rand -hex 16)"
+          kubectl apply --kustomize k8s
+          kubectl --namespace landlord rollout status statefulset/postgres --timeout=120s
+          kubectl --namespace landlord rollout status deployment/server --timeout=120s
+          kubectl --namespace landlord exec deployment/server -- node server/main.ts --seed > /dev/null
+      - name: Update, break and roll back under load
+        run: bash scripts/rollout-test.sh
+      - name: What happened
+        if: failure()
+        run: |
+          kubectl --namespace landlord get events --sort-by=.lastTimestamp | tail -40
+          kubectl --namespace landlord logs --selector app=server --tail 50 --all-containers --prefix

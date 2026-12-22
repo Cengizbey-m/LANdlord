@@ -1,0 +1,26 @@
+# docker compose up --build, after copying .env.example to .env
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - floor:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready --username postgres
+      interval: 2s
+      retries: 15
+
+  server:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/postgres
+      STAFF_TOKEN: ${STAFF_TOKEN:?}
+    ports:
+      - "8080:8080"
+
+volumes:
+  floor:

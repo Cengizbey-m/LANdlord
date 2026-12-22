@@ -1,0 +1,12 @@
+.git
+.github
+agent
+dist
+docs
+k8s
+node_modules
+scripts
+server/test
+shared/*.test.ts
+web/test
+.env
