@@ -1,7 +1,8 @@
 # LANdlord
 
-Runs the floor of a gaming cafe: who is playing on which machine, how long they have left and what they owe. Staff see every
-PC and console live, each machine shows its own countdown, and a small agent locks the PC when the time is up.
+Every gaming cafe counter hears the same three questions all night: who's on PC 7, how long do they have left, and how much
+do they owe? LANdlord answers all three. Staff see every PC and console live, each machine shows its own countdown, and when
+the time is up a small agent locks the PC. No arguing with the counter.
 
 ![The counter screen with twenty PCs, some free, some counting down, two offline](docs/floor.jpg)
 
@@ -25,7 +26,7 @@ With a real PostgreSQL: copy `.env.example` to `.env`, fill it in and run `docke
 | Station agent | `agent/agent.py` (Python, standard library only) | Locks and unlocks a PC; small enough to live in a network-boot image |
 | Deployment | `Dockerfile`, `compose.yaml`, `k8s/` | One container, or two copies behind a Kubernetes service |
 
-## Decisions worth explaining
+## Why it works this way
 
 **The database decides who gets the station.** Two people at two counters can press Start at the same moment. A check in the
 code would let both through, so a partial unique index allows one open session per station and the second request gets a
@@ -77,4 +78,4 @@ real PostgreSQL server. `python -m unittest` in `agent/` covers the agent. `npm 
 One staff token for everyone, so there is no record of who did what. No card payments: it says what to charge and trusts the
 counter. Consoles cannot run the agent, so their time is shown but not enforced.
 
-Built in December 2026 by Muhammed Cengiz, using Claude Code as a coding assistant.
+Built in December 2026 by Muhammed Cengiz, with Claude Code as a coding assistant.
