@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   root: "web",
   plugins: [react()],
-  build: { outDir: "../dist", emptyOutDir: true },
+  build: { outDir: "../dist", emptyOutDir: true, assetsInlineLimit: 0 }, // the content security policy allows no data: fonts
   server: { proxy: { "/api": "http://localhost:8080", "/live": { target: "ws://localhost:8080", ws: true } } },
   test: {
     root: ".",

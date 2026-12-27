@@ -1,17 +1,24 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { price, type Receipt } from "../../shared/price.ts";
 import type { Status } from "../../shared/station.ts";
 import { endSession, extendSession, startSession } from "./api.ts";
 import { Dialog } from "./Dialog.tsx";
-import { clock, money, remaining, useNow } from "./time.ts";
+import { blind, clock, money, remaining, useNow } from "./time.ts";
 import { type LiveStation, useFloor } from "./useFloor.ts";
 
 const KEY = "staff-token";
 const LENGTHS = [30, 60, 120, 180];
 const LABEL: Record<Status, string> = { free: "Free", playing: "Playing", ending: "Almost done", offline: "Offline" };
 
-export function Counter() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(KEY) ?? "");
+/** What the public demo adds: a token that is no secret, a card that tells the visitor what to do, and a small experiment. */
+export type Demo = {
+  token: string;
+  guide: (stations: LiveStation[]) => ReactNode;
+  race: (stations: LiveStation[]) => ReactNode;
+};
+
+export function Counter({ demo }: { demo?: Demo }) {
+  const [token, setToken] = useState(() => demo?.token ?? sessionStorage.getItem(KEY) ?? "");
   const [refused, setRefused] = useState(false);
   if (token) {
     const signOut = () => {
@@ -19,7 +26,7 @@ export function Counter() {
       setRefused(true);
       setToken("");
     };
-    return <Floor token={token} onSignedOut={signOut} />;
+    return <Floor token={token} demo={demo} onSignedOut={signOut} />;
   }
   const signIn = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -29,7 +36,7 @@ export function Counter() {
   };
   return (
     <form className="sign-in" onSubmit={signIn}>
-      <h1>LANdlord</h1>
+      <Sign />
       <label>
         Staff token
         <input name="token" type="password" autoComplete="current-password" required autoFocus />
@@ -40,7 +47,19 @@ export function Counter() {
   );
 }
 
-function Floor({ token, onSignedOut }: { token: string; onSignedOut: () => void }) {
+/** A motel sign: the word NO is a tube of its own. While a seat is free it is dark, and only drawn by the style sheet. */
+export function Sign({ full = false }: { full?: boolean }) {
+  return (
+    <div className="sign">
+      <h1>LANdlord</h1>
+      <p>
+        {full && <span>No</span>} vacancy
+      </p>
+    </div>
+  );
+}
+
+function Floor({ token, demo, onSignedOut }: { token: string; demo?: Demo; onSignedOut: () => void }) {
   const { stations, live } = useFloor(token, onSignedOut);
   const now = useNow();
   const [starting, setStarting] = useState<LiveStation>();
@@ -57,7 +76,8 @@ function Floor({ token, onSignedOut }: { token: string; onSignedOut: () => void 
   return (
     <>
       <header>
-        <h1>LANdlord</h1>
+        <Sign full={live && !count("free")} />
+        {demo?.guide(stations)}
         <ul className="counts">
           {(Object.keys(LABEL) as Status[]).map((status) => (
             <li key={status} data-status={status}>
@@ -74,7 +94,7 @@ function Floor({ token, onSignedOut }: { token: string; onSignedOut: () => void 
         {(["pc", "console"] as const).map((kind) => (
           <section key={kind} aria-label={kind === "pc" ? "PCs" : "Consoles"}>
             <h2>{kind === "pc" ? "PCs" : "Consoles"}</h2>
-            <div className="grid">
+            <div className="rooms">
               {stations
                 .filter((station) => station.kind === kind)
                 .map((station) => (
@@ -89,13 +109,14 @@ function Floor({ token, onSignedOut }: { token: string; onSignedOut: () => void 
                     }
                   />
                 ))}
+              {kind === "console" && demo?.race(stations)}
             </div>
           </section>
         ))}
       </main>
-      {starting && <StartDialog token={token} station={starting} onClose={() => setStarting(undefined)} />}
+      {starting && <StartDialog token={token} station={starting} demo={!!demo} onClose={() => setStarting(undefined)} />}
       {receipt && (
-        <Dialog title={`Receipt for ${receipt.player}`} onClose={() => setReceipt(undefined)}>
+        <Dialog title={`Receipt for ${receipt.player}`} className="receipt" onClose={() => setReceipt(undefined)}>
           <dl>
             <dt>
               {receipt.station}, {receipt.receipt.minutes} minutes
@@ -127,13 +148,15 @@ function Tile({ station, secondsLeft, onStart, onExtend, onEnd }: TileProps) {
   const { id, session, status } = station;
   return (
     <article data-status={status} aria-label={id}>
-      <h3>
-        {id} <small>{LABEL[status]}</small>
-      </h3>
+      <h3>{id}</h3>
       {session ? (
         <>
-          <p className="time">{clock(secondsLeft)}</p>
-          <p className="player">{session.player}</p>
+          <div className="window">
+            <span className="blind" style={{ height: `${100 * blind(secondsLeft)}%` }} />
+            <p className="status">{LABEL[status]}</p>
+            <p className="time">{clock(secondsLeft)}</p>
+            <p className="player">{session.player}</p>
+          </div>
           <div className="actions">
             <button onClick={() => onExtend(session.id)}>+30 min</button>
             <button onClick={() => onEnd(session.id, session.player)}>End</button>
@@ -141,8 +164,11 @@ function Tile({ station, secondsLeft, onStart, onExtend, onEnd }: TileProps) {
         </>
       ) : (
         <>
-          <p className="time empty">{money(station.centsPerHour)}</p>
-          <p className="player">per hour</p>
+          <div className="window">
+            <p className="status">{LABEL[status]}</p>
+            <p className="time">{money(station.centsPerHour)}</p>
+            <p className="player">per hour</p>
+          </div>
           <div className="actions">
             <button onClick={onStart} disabled={status === "offline"}>
               Start
@@ -154,7 +180,9 @@ function Tile({ station, secondsLeft, onStart, onExtend, onEnd }: TileProps) {
   );
 }
 
-function StartDialog({ token, station, onClose }: { token: string; station: LiveStation; onClose: () => void }) {
+type StartProps = { token: string; station: LiveStation; demo: boolean; onClose: () => void };
+
+function StartDialog({ token, station, demo, onClose }: StartProps) {
   const [minutes, setMinutes] = useState(60);
   const [problem, setProblem] = useState("");
   const total = price(station.centsPerHour, new Date(0), new Date(minutes * 60_000)).totalCents;
@@ -169,8 +197,17 @@ function StartDialog({ token, station, onClose }: { token: string; station: Live
       <form onSubmit={submit}>
         <label>
           Player
-          <input name="player" maxLength={40} pattern=".*\S.*" required autoFocus autoComplete="off" />
+          <input
+            name="player"
+            defaultValue={demo ? "Guest" : ""}
+            maxLength={40}
+            pattern=".*\S.*"
+            required
+            autoFocus
+            autoComplete="off"
+          />
         </label>
+        {demo && <p className="note">Everybody can open this demo, so it keeps only the first letter.</p>}
         <fieldset>
           <legend>Time</legend>
           {LENGTHS.map((length) => (

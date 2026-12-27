@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ENDING_SOON_SECONDS, type KioskState } from "../../shared/station.ts";
-import { clock, money, remaining, useNow } from "./time.ts";
+import { Sign } from "./Counter.tsx";
+import { blind, clock, money, remaining, useNow } from "./time.ts";
 
 const ASK_EVERY_MS = 3000;
 
@@ -22,23 +23,30 @@ export function Kiosk({ station }: { station: string }) {
     return () => clearInterval(timer);
   }, [station]);
 
-  if (!state) return <div className="kiosk">{station}</div>;
-  const left = remaining(state.secondsLeft, state.until, now);
-  if (left <= 0) {
-    return (
-      <div className="kiosk">
-        <p>{station}</p>
-        <h1>Ask at the counter to start</h1>
-        <p>{money(state.centsPerHour)} per hour, plus HST</p>
-      </div>
-    );
-  }
-  const soon = left <= ENDING_SOON_SECONDS;
+  const left = state ? remaining(state.secondsLeft, state.until, now) : 0;
+  const on = left > 0;
+  const soon = on && left <= ENDING_SOON_SECONDS;
+  // One element for all states, so the light can go on and off instead of jumping
   return (
-    <div className="kiosk" data-soon={soon}>
-      <p>{station}</p>
-      <h1 role="timer">{clock(left)}</h1>
-      <p>{soon ? "Almost done. Need more time? Ask at the counter." : "Have fun"}</p>
-    </div>
+    <main className="kiosk" data-on={on} data-soon={soon}>
+      <span className="blind" style={{ height: on ? `${100 * blind(left)}%` : 0 }} />
+      <p className="room">{station}</p>
+      {on ? (
+        <>
+          <h1 role="timer">{clock(left)}</h1>
+          <p>{soon ? "Almost done. Need more time? Ask at the counter." : "Have fun"}</p>
+        </>
+      ) : (
+        <>
+          <Sign />
+          {state && (
+            <>
+              <p>Ask at the counter to start</p>
+              <p className="price">{money(state.centsPerHour)} per hour, plus HST</p>
+            </>
+          )}
+        </>
+      )}
+    </main>
   );
 }

@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FloorMessage, Station } from "../../shared/station.ts";
 import { Counter } from "../src/Counter.tsx";
+import { Guide } from "../src/Guide.tsx";
 import { Kiosk } from "../src/Kiosk.tsx";
-import { clock, money } from "../src/time.ts";
+import { Race } from "../src/Race.tsx";
+import { blind, clock, money } from "../src/time.ts";
 
 const station = (id: string, more: Partial<Station> = {}): Station => ({
   id,
@@ -111,6 +113,13 @@ describe("the counter", () => {
     expect(receipt.getByText("$6.78")).toBeTruthy();
   });
 
+  it("lights the NO on its sign only when every seat is taken", async () => {
+    const { socket } = await openFloor([AMIRA, station("pc-02")]);
+    expect(screen.queryByText("No")).toBeNull();
+    socket.says({ full: false, stations: [station("pc-02", { status: "offline" })] });
+    expect(screen.getByText("No")).toBeTruthy();
+  });
+
   it("asks for the token again when the server refuses it", async () => {
     const { socket } = await openFloor([]);
     act(() => socket.onclose?.({ code: 4401 }));
@@ -129,6 +138,51 @@ describe("the counter", () => {
     expect(FakeSocket.all).toHaveLength(2);
     act(() => void vi.advanceTimersByTime(1000));
     expect(FakeSocket.all).toHaveLength(3);
+  });
+});
+
+describe("the demo", () => {
+  const PC_02 = station("pc-02", { status: "playing", session: { id: 9, player: "M.", secondsLeft: 3600 } });
+  const shown = () => screen.getByRole<HTMLAnchorElement>("link", { name: /pc-02/ }).href;
+
+  it("signs in by itself and lends the visitor the first free PC, also after it was started", () => {
+    render(<Counter demo={{ token: "open", guide: (stations) => <Guide stations={stations} />, race: () => null }} />);
+    const socket = FakeSocket.all.at(-1)!;
+    act(() => socket.onopen?.());
+    expect(socket.sent).toEqual(["open"]);
+    socket.says({ full: true, stations: [AMIRA, station("pc-02"), station("pc-03")] });
+    expect(shown()).toBe(`${location.origin}/kiosk/pc-02`);
+    expect(screen.getByRole("img", { name: "QR code for the screen of pc-02" })).toBeTruthy();
+    socket.says({ full: false, stations: [PC_02] });
+    expect(shown()).toBe(`${location.origin}/kiosk/pc-02`);
+  });
+});
+
+describe("two counters that want the same seat", () => {
+  const floor = [station("pc-01"), station("pc-02"), station("pc-03"), station("console-1")];
+
+  it("shows both answers, and gives the seat back", async () => {
+    answers.mockImplementation((url) => {
+      if (url.endsWith("/end")) return json({ minutes: 15, subtotalCents: 200, hstCents: 26, totalCents: 226 });
+      const first = answers.mock.calls.length === 1;
+      return first ? json({ message: "pc-03 already has a player" }, 409) : json({ session: 8 }, 201);
+    });
+    render(<Race token="open" stations={floor} />);
+    await userEvent.click(screen.getByRole("button", { name: "Press both" }));
+    expect((await screen.findAllByRole("listitem")).map((item) => item.textContent)).toEqual([
+      "Left counter: pc-03 already has a player",
+      "Right counter: got pc-03",
+    ]);
+    expect(answers.mock.calls.map(([url]) => url)).toEqual([
+      "/api/stations/pc-03/sessions",
+      "/api/stations/pc-03/sessions",
+      "/api/sessions/8/end",
+    ]);
+  });
+
+  it("has nothing to fight for when every other PC is taken", () => {
+    render(<Race token="open" stations={[station("pc-01"), AMIRA]} />);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Press both" }).disabled).toBe(true);
   });
 });
 
@@ -153,5 +207,9 @@ describe("formatting", () => {
   it("writes time and money the way people read them", () => {
     expect([clock(3725), clock(65), clock(0), clock(-3)]).toEqual(["1:02:05", "1:05", "0:00", "0:00"]);
     expect(money(904)).toBe("$9.04");
+  });
+
+  it("lowers the blind during the last hour", () => {
+    expect([7200, 3600, 1800, 0, -5].map(blind)).toEqual([0, 0, 0.5, 1, 1]);
   });
 });

@@ -13,6 +13,9 @@ export const money = (cents: number) => cad.format(cents / 100);
 /** `now` is up to a second old when an answer arrives, so the result is never more than what the server said. */
 export const remaining = (heard: number, until: number, now: number) => Math.min(heard, (until - now) / 1000);
 
+/** How far the blind of a window is down: open until the last hour, closed when the time is up. */
+export const blind = (secondsLeft: number) => Math.min(1, Math.max(0, 1 - secondsLeft / 3600));
+
 /** Milliseconds since the page opened, read again every second. Unlike the time of day it never jumps. */
 export function useNow(): number {
   const [now, setNow] = useState(() => performance.now());
