@@ -1,0 +1,23 @@
+# The public demo: the whole floor in one container, with PostgreSQL inside the process. See vercel.json.
+FROM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY . .
+# PGlite is a development dependency, so it has to survive the pruning
+RUN npm run build:demo \
+  && mv node_modules/@electric-sql /tmp/ \
+  && npm prune --omit=dev --ignore-scripts \
+  && mv /tmp/@electric-sql node_modules/
+
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/shared ./shared
+COPY --from=build /app/server ./server
+USER 1000
+EXPOSE 8080
+CMD ["node", "server/demo.ts"]

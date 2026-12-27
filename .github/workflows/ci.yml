@@ -36,6 +36,32 @@ jobs:
         run: python3 -m unittest
         working-directory: agent
 
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:demo
+      - name: A visitor's evening in a real browser, on a computer and on a phone, with axe
+        run: npm run test:browser
+        env:
+          BROWSER_CHANNEL: chrome # the one that GitHub's machines already have
+      - name: The container of the public demo
+        run: |
+          docker build --file Dockerfile.demo --tag demo .
+          docker run --detach --name demo --read-only --memory 1g --publish 8080:8080 demo
+          curl --silent --fail --retry 20 --retry-connrefused --retry-delay 1 localhost:8080/healthz
+          curl --silent --fail localhost:8080/api/kiosk/pc-01
+          curl --silent --fail localhost:8080/ | grep --quiet '<title>LANdlord</title>'
+      - name: What happened
+        if: failure()
+        run: docker logs demo
+
   cluster:
     needs: checks
     runs-on: ubuntu-latest

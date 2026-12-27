@@ -4,16 +4,18 @@ Every gaming cafe counter hears the same three questions all night: who's on PC 
 do they owe? LANdlord answers all three. Staff see every PC and console live, each machine shows its own countdown, and when
 the time is up a small agent locks the PC. No arguing with the counter.
 
-![The counter screen with twenty PCs, some free, some counting down, two offline](docs/floor.jpg)
+![The counter as a motel at night: lit windows with a countdown are taken, dark ones are free, two are shuttered](docs/floor.jpg)
 
 ## Try it
 
-Node 24 is enough. The demo brings its own database and twenty simulated machines.
+Node 24 is enough. The demo brings its own database, twenty simulated machines and guests who come and go.
 
 ```
 npm install
-npm run demo        # http://localhost:8080, staff token: demo-staff-token
+npm run demo        # http://localhost:8080
 ```
+
+Open the screen of the PC that the card lends you on a phone, then press Start at the counter: the light goes on in your hand.
 
 With a real PostgreSQL: copy `.env.example` to `.env`, fill it in and run `docker compose up --build`.
 
@@ -25,12 +27,16 @@ With a real PostgreSQL: copy `.env.example` to `.env`, fill it in and run `docke
 | Counter and kiosk | `web/` (React) | The staff screen at `/` and the screen of each machine at `/kiosk/pc-01` |
 | Station agent | `agent/agent.py` (Python, standard library only) | Locks and unlocks a PC; small enough to live in a network-boot image |
 | Deployment | `Dockerfile`, `compose.yaml`, `k8s/` | One container, or two copies behind a Kubernetes service |
+| Public demo | `Dockerfile.demo`, `server/demo.ts`, `web/src/demo.tsx` | Everything in one process; no other build contains any of it |
 
 ## Why it works this way
 
 **The database decides who gets the station.** Two people at two counters can press Start at the same moment. A check in the
 code would let both through, so a partial unique index allows one open session per station and the second request gets a
-clear "pc-02 already has a player".
+clear "pc-02 already has a player". The demo has a button that presses Start twice at once.
+
+**The floor reads from across the room.** A lit window is taken and a dark one is free. During the last hour the blind comes
+down, and in the last five minutes the light turns red. The NO on the sign lights up only when every seat is gone.
 
 **No state in the server.** A station's status is worked out from the database and the clock whenever it is read. Any copy
 can answer, a restart loses nothing, and there are no timers to get out of step.
@@ -70,12 +76,20 @@ Prometheus metrics are at `/metrics`: stations by status, and response times by 
 
 ## Tests
 
-`npm test` runs 50 tests in about three seconds against PostgreSQL compiled to WebAssembly; CI runs the server ones again on a
-real PostgreSQL server. `python -m unittest` in `agent/` covers the agent. `npm run lint` and `npm run types` do the rest.
+`npm test` runs 63 tests in a few seconds against PostgreSQL compiled to WebAssembly; CI runs the server ones again on a real
+PostgreSQL server. `python -m unittest` in `agent/` covers the agent. `npm run build:demo && npm run test:browser` plays a
+visitor's evening in a real browser, on a computer and on a phone, and lets axe look for accessibility problems. `npm run lint`
+and `npm run types` do the rest.
 
 ## Limits
 
 One staff token for everyone, so there is no record of who did what. No card payments: it says what to charge and trusts the
 counter. Consoles cannot run the agent, so their time is shown but not enforced.
+
+In the public demo everybody shares one floor. It keeps only the first letter of a name, starts afresh when nobody was there for
+a while, and closes itself in a tab that nobody has touched for fifteen minutes.
+
+The fonts, [Antonio](https://github.com/googlefonts/antonioFont) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts), are
+under the SIL Open Font License (`web/src/fonts/`).
 
 Built in December 2026 by Muhammed Cengiz, with Claude Code as a coding assistant.

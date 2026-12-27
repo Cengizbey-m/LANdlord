@@ -9,4 +9,7 @@ scripts
 server/test
 shared/*.test.ts
 web/test
+e2e
+playwright.config.ts
+test-results
 .env

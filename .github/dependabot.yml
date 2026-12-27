@@ -4,3 +4,15 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7 # a hijacked release is usually found within a week
+    groups:
+      npm:
+        update-types: [minor, patch]
