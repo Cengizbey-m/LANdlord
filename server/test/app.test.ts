@@ -40,6 +40,14 @@ describe("the counter", () => {
     expect((await call("POST", `/api/sessions/${session}/end`)).json()).toMatchObject({ minutes: 75, totalCents: 1130 });
   });
 
+  it("can be told to keep only a part of the names", async () => {
+    const discreet = await buildApp({ db, staffToken: STAFF, now: () => time, playerName: (typed) => typed.slice(0, 1) });
+    const headers = { authorization: `Bearer ${STAFF}` };
+    await discreet.inject({ method: "POST", url: "/api/stations/pc-02/sessions", payload: { player: " Amira", minutes: 60 }, headers });
+    expect(await db.query("SELECT player FROM sessions")).toEqual([{ player: "A" }]);
+    await discreet.close();
+  });
+
   it("is told when the station is taken", async () => {
     await call("POST", "/api/stations/pc-01/sessions", { player: "Amira", minutes: 60 });
     const second = await call("POST", "/api/stations/pc-01/sessions", { player: "Sam", minutes: 60 });
@@ -134,5 +142,15 @@ describe("operations", () => {
     expect((await leaving.inject("/readyz")).statusCode).toBe(503);
     expect((await leaving.inject("/healthz")).statusCode).toBe(200);
     await leaving.close();
+  });
+});
+
+describe("every answer", () => {
+  it("forbids foreign scripts, frames and guessed file types", async () => {
+    const { headers } = await call("GET", "/healthz");
+    expect(headers["content-security-policy"]).toContain("default-src 'self'");
+    expect(headers["content-security-policy"]).not.toContain("unsafe");
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
   });
 });

@@ -15,11 +15,19 @@ export type Options = {
   now?: () => Date;
   webDir?: string;
   logger?: boolean;
+  /** How much of a typed name is kept. Everything, unless strangers are doing the typing. */
+  playerName?: (typed: string) => string;
 };
 
 const id = { type: "integer", minimum: 1 } as const;
 const minutes = { type: "integer", minimum: 15, maximum: 720 } as const;
 const SIGN_IN_MS = 3000;
+const HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -30,7 +38,8 @@ declare module "fastify" {
   }
 }
 
-export async function buildApp({ db, staffToken, now = () => new Date(), webDir, logger = false }: Options): Promise<FastifyInstance> {
+export async function buildApp(options: Options): Promise<FastifyInstance> {
+  const { db, staffToken, now = () => new Date(), webDir, logger = false, playerName = (typed) => typed } = options;
   const app = Fastify({ logger });
   const metrics = createMetrics(db, now);
   const screens = new Set<WebSocket>();
@@ -54,6 +63,7 @@ export async function buildApp({ db, staffToken, now = () => new Date(), webDir,
 
   await app.register(websocket, { options: { maxPayload: 1024 } });
   app.addHook("onResponse", async (request, reply) => metrics.observe(request, reply));
+  app.addHook("onRequest", async (_, reply) => void reply.headers(HEADERS));
 
   app.get("/api/stations", staffOnly, () => stations(db, now()));
 
@@ -72,7 +82,7 @@ export async function buildApp({ db, staffToken, now = () => new Date(), webDir,
     },
     async (request, reply) => {
       const { player, minutes } = request.body;
-      return reply.code(201).send({ session: await start(db, now(), request.params.id, player.trim(), minutes) });
+      return reply.code(201).send({ session: await start(db, now(), request.params.id, playerName(player.trim()), minutes) });
     },
   );
 
