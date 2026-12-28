@@ -8,14 +8,15 @@ the time is up a small agent locks the PC. No arguing with the counter.
 
 ## Try it
 
-Node 24 is enough. The demo brings its own database, twenty simulated machines and guests who come and go.
+The demo is live: **[lan-lord.vercel.app](https://lan-lord.vercel.app)**. It lends you a PC; open its screen on your phone, press
+Start at the counter, and the light goes on in your hand.
+
+On your own machine Node 24 is enough. The demo brings its own database, twenty simulated machines and guests who come and go.
 
 ```
 npm install
 npm run demo        # http://localhost:8080
 ```
-
-Open the screen of the PC that the card lends you on a phone, then press Start at the counter: the light goes on in your hand.
 
 With a real PostgreSQL: copy `.env.example` to `.env`, fill it in and run `docker compose up --build`.
 
