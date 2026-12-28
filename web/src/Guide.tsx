@@ -3,13 +3,13 @@ import { encode } from "uqr";
 import type { Station } from "../../shared/station.ts";
 
 /** The card on the counter of the public demo: it lends the visitor a PC and puts its screen on their phone. */
-export function Guide({ stations }: { stations: Station[] }) {
+export function Guide({ stations, copy }: { stations: Station[]; copy?: string }) {
   const [mine, setMine] = useState<string>();
   const free = stations.find(({ kind, status }) => kind === "pc" && status === "free")?.id;
   if (!mine && free) setMine(free); // the first one that was free, also after somebody sat down there
   if (!mine) return null;
 
-  const url = `${location.origin}/kiosk/${mine}`;
+  const url = `${location.origin}/kiosk/${mine}${copy ? `?copy=${copy}` : ""}`;
   const on = stations.some(({ id, session }) => id === mine && session);
   return (
     <aside className="guide">

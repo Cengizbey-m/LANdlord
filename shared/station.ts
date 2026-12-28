@@ -10,7 +10,11 @@ export type Station = {
   session: { id: number; player: string; secondsLeft: number } | null;
 };
 
-export type FloorMessage = { full: boolean; stations: Station[] };
+/** Only the public demo names the copy of the server that is talking, see `copy` in server/app.ts. */
+export type FloorMessage = { full: boolean; stations: Station[]; copy?: string };
+/** A command over the live connection, and the answer to it. */
+export type Order = { id: number; path: string; body?: object };
+export type Answer = { id: number; status: number; text: string };
 export type KioskState = { id: string; centsPerHour: number; secondsLeft: number };
 
 export const ENDING_SOON_SECONDS = 5 * 60;

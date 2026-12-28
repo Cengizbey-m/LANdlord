@@ -77,18 +77,20 @@ Prometheus metrics are at `/metrics`: stations by status, and response times by 
 
 ## Tests
 
-`npm test` runs 63 tests in a few seconds against PostgreSQL compiled to WebAssembly; CI runs the server ones again on a real
+`npm test` runs 71 tests in a few seconds against PostgreSQL compiled to WebAssembly; CI runs the server ones again on a real
 PostgreSQL server. `python -m unittest` in `agent/` covers the agent. `npm run build:demo && npm run test:browser` plays a
-visitor's evening in a real browser, on a computer and on a phone, and lets axe look for accessibility problems. `npm run lint`
-and `npm run types` do the rest.
+visitor's evening in a real browser, on a computer and on a phone, against two copies of the demo that answer in turn, and lets
+axe look for accessibility problems. `npm run lint` and `npm run types` do the rest.
 
 ## Limits
 
 One staff token for everyone, so there is no record of who did what. No card payments: it says what to charge and trusts the
 counter. Consoles cannot run the agent, so their time is shown but not enforced.
 
-In the public demo everybody shares one floor. It keeps only the first letter of a name, starts afresh when nobody was there for
-a while, and closes itself in a tab that nobody has touched for fifteen minutes.
+A shop runs its copies of the server on one PostgreSQL. The public demo has none, and its host starts as many copies as it likes,
+so two visitors may see two different floors. A page therefore stays with the copy it started with: its commands travel over the
+live connection, and the screen on the phone looks for that copy. The demo keeps only the first letter of a name, starts afresh
+when nobody was there for a while, and closes itself in a tab that nobody has touched for fifteen minutes.
 
 The fonts, [Antonio](https://github.com/googlefonts/antonioFont) and [Tilt Neon](https://github.com/googlefonts/Tilt-Fonts), are
 under the SIL Open Font License (`web/src/fonts/`).

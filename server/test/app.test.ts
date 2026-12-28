@@ -1,8 +1,11 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import type { FloorMessage } from "../../shared/station.ts";
+import type { Answer, FloorMessage } from "../../shared/station.ts";
 import { buildApp } from "../app.ts";
 import type { Db } from "../db.ts";
 import { at, clear, testFloor } from "./setup.ts";
@@ -87,17 +90,22 @@ describe("the kiosk screen", () => {
   });
 });
 
-describe("the live feed", () => {
-  const open = (first: string) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/live`);
-    const messages: FloorMessage[] = [];
-    let closed = 0;
-    socket.on("open", () => socket.send(first));
-    socket.on("message", (data) => messages.push(JSON.parse(String(data)) as FloorMessage));
-    socket.on("close", (code) => (closed = code));
-    return { socket, messages, closed: () => closed };
-  };
+const open = (first: string, server = app) => {
+  const socket = new WebSocket(`ws://127.0.0.1:${(server.server.address() as AddressInfo).port}/live`);
+  const messages: FloorMessage[] = [];
+  const answers: Answer[] = [];
+  let closed = 0;
+  socket.on("open", () => socket.send(first));
+  socket.on("message", (data) => {
+    const message = JSON.parse(String(data)) as FloorMessage | Answer;
+    if ("status" in message) answers.push(message);
+    else messages.push(message);
+  });
+  socket.on("close", (code) => (closed = code));
+  return { socket, messages, answers, closed: () => closed };
+};
 
+describe("the live feed", () => {
   it("sends the whole floor first and then every change", async () => {
     const { socket, messages } = open(STAFF);
     await expect.poll(() => messages.length).toBe(1);
@@ -123,6 +131,52 @@ describe("the live feed", () => {
     const { messages, closed } = open("guess");
     await expect.poll(closed).toBe(4401);
     expect(messages).toEqual([]);
+  });
+});
+
+describe("a copy of the public demo, which shares no database with the others", () => {
+  const start = (id: number, player: string) => JSON.stringify({ id, path: "/api/stations/pc-01/sessions", body: { player, minutes: 60 } });
+  let demo: FastifyInstance;
+  beforeAll(async () => {
+    demo = await buildApp({ db, staffToken: STAFF, now: () => time, copy: "one" });
+    await demo.listen({ port: 0, host: "127.0.0.1" });
+  });
+  afterAll(() => demo.close());
+
+  it("says which one it is and takes commands over the live connection, so a page stays with it", async () => {
+    const { socket, messages, answers } = open(STAFF, demo);
+    await expect.poll(() => messages.length).toBe(1);
+    expect(messages[0]).toMatchObject({ full: true, copy: "one" });
+    socket.send(start(1, "Amira"));
+    socket.send(start(2, "Leo"));
+    await expect.poll(() => answers.length).toBe(2);
+    expect(answers.map(({ id }) => id).sort()).toEqual([1, 2]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(answers.find(({ status }) => status === 409)!.text).toContain("pc-01 already has a player");
+    socket.close();
+  });
+
+  it("hangs up on somebody who talks nonsense", async () => {
+    const { socket, messages, closed } = open(STAFF, demo);
+    await expect.poll(() => messages.length).toBe(1);
+    socket.send("nonsense");
+    await expect.poll(closed).toBe(1003);
+  });
+
+  it("has nothing to say about the screens of another copy", async () => {
+    const ask = async (server: FastifyInstance, query: string) => (await server.inject(`/api/kiosk/pc-01${query}`)).statusCode;
+    expect([await ask(demo, "?copy=two"), await ask(demo, "?copy=one"), await ask(demo, "")]).toEqual([204, 200, 200]);
+    expect(await ask(app, "?copy=two")).toBe(200);
+  });
+
+  it("is the only one that listens to commands there", async () => {
+    const { socket, messages, answers } = open(STAFF);
+    await expect.poll(() => messages.length).toBe(1);
+    socket.send(start(1, "Amira"));
+    await call("POST", "/api/heartbeat", undefined, token("pc-02"));
+    await expect.poll(() => messages.length).toBe(2);
+    expect([answers, messages[0]!.copy, await db.query("SELECT player FROM sessions")]).toEqual([[], undefined, []]);
+    socket.close();
   });
 });
 
@@ -152,5 +206,16 @@ describe("every answer", () => {
     expect(headers["content-security-policy"]).not.toContain("unsafe");
     expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("may be kept for a year if the name of the file changes with its content", async () => {
+    const webDir = mkdtempSync(join(tmpdir(), "landlord-"));
+    mkdirSync(join(webDir, "assets"));
+    for (const file of ["index.html", "assets/index-B1x2.js"]) writeFileSync(join(webDir, file), "hello");
+    const site = await buildApp({ db, staffToken: STAFF, webDir });
+    const kept = async (path: string) => (await site.inject(path)).headers["cache-control"];
+    expect(await kept("/assets/index-B1x2.js")).toBe("public, max-age=31536000, s-maxage=31536000, immutable");
+    expect([await kept("/"), await kept("/kiosk/pc-01")]).toEqual(["public, max-age=0", "public, max-age=0"]);
+    await site.close();
   });
 });

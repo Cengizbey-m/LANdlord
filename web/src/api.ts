@@ -1,19 +1,27 @@
 import type { Receipt } from "../../shared/price.ts";
+import type { Answer } from "../../shared/station.ts";
 
-async function post<T>(token: string, path: string, body?: object): Promise<T> {
+/** Sends a command to the server. The public demo uses line.ts instead of HTTP. */
+export type Post = (path: string, body?: object) => Promise<Omit<Answer, "id">>;
+
+export const overHttp = (token: string): Post => async (path, body) => {
   const response = await fetch(path, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, ...(body && { "content-type": "application/json" }) },
     body: body && JSON.stringify(body),
   });
-  const text = await response.text();
+  return { status: response.status, text: await response.text() };
+};
+
+async function command<T>(sent: ReturnType<Post>): Promise<T> {
+  const { status, text } = await sent;
   const answer = text ? JSON.parse(text) : undefined;
-  if (!response.ok) throw new Error(answer?.message ?? `The server answered ${response.status}`);
+  if (status >= 400) throw new Error(answer?.message ?? `The server answered ${status}`);
   return answer as T;
 }
 
-export const startSession = (token: string, station: string, player: string, minutes: number) =>
-  post<{ session: number }>(token, `/api/stations/${station}/sessions`, { player, minutes });
-export const extendSession = (token: string, session: number, minutes: number) =>
-  post<undefined>(token, `/api/sessions/${session}/extend`, { minutes });
-export const endSession = (token: string, session: number) => post<Receipt>(token, `/api/sessions/${session}/end`);
+export const startSession = (post: Post, station: string, player: string, minutes: number) =>
+  command<{ session: number }>(post(`/api/stations/${station}/sessions`, { player, minutes }));
+export const extendSession = (post: Post, session: number, minutes: number) =>
+  command<undefined>(post(`/api/sessions/${session}/extend`, { minutes }));
+export const endSession = (post: Post, session: number) => command<Receipt>(post(`/api/sessions/${session}/end`));

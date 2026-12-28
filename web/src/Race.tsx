@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Station } from "../../shared/station.ts";
-import { endSession, startSession } from "./api.ts";
+import { endSession, type Post, startSession } from "./api.ts";
 
 /** Presses Start at two counters at once, to show that the database lets only one of them win. Only in the public demo. */
-export function Race({ token, stations }: { token: string; stations: Station[] }) {
+export function Race({ post, stations }: { post: Post; stations: Station[] }) {
   const [answers, setAnswers] = useState<string[]>();
   const [running, setRunning] = useState(false);
   // The first free PC belongs to the visitor, see Guide
@@ -12,13 +12,13 @@ export function Race({ token, stations }: { token: string; stations: Station[] }
   const race = async () => {
     if (!seat) return;
     setRunning(true);
-    const press = () => startSession(token, seat, "Race", 30).then(
+    const press = () => startSession(post, seat, "Race", 30).then(
       ({ session }) => ({ session, said: `got ${seat}` }),
       (error: Error) => ({ session: undefined, said: error.message }),
     );
     const both = await Promise.all([press(), press()]);
     setAnswers(both.map(({ said }) => said));
-    for (const { session } of both) if (session) await endSession(token, session).catch(() => undefined);
+    for (const { session } of both) if (session) await endSession(post, session).catch(() => undefined);
     setRunning(false);
   };
 

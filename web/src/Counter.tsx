@@ -1,7 +1,7 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { price, type Receipt } from "../../shared/price.ts";
 import type { Status } from "../../shared/station.ts";
-import { endSession, extendSession, startSession } from "./api.ts";
+import { endSession, extendSession, type Post, startSession } from "./api.ts";
 import { Dialog } from "./Dialog.tsx";
 import { blind, clock, money, remaining, useNow } from "./time.ts";
 import { type LiveStation, useFloor } from "./useFloor.ts";
@@ -13,8 +13,8 @@ const LABEL: Record<Status, string> = { free: "Free", playing: "Playing", ending
 /** What the public demo adds: a token that is no secret, a card that tells the visitor what to do, and a small experiment. */
 export type Demo = {
   token: string;
-  guide: (stations: LiveStation[]) => ReactNode;
-  race: (stations: LiveStation[]) => ReactNode;
+  guide: (stations: LiveStation[], copy?: string) => ReactNode;
+  race: (stations: LiveStation[], post: Post) => ReactNode;
 };
 
 export function Counter({ demo }: { demo?: Demo }) {
@@ -60,7 +60,7 @@ export function Sign({ full = false }: { full?: boolean }) {
 }
 
 function Floor({ token, demo, onSignedOut }: { token: string; demo?: Demo; onSignedOut: () => void }) {
-  const { stations, live } = useFloor(token, onSignedOut);
+  const { stations, live, copy, post } = useFloor(token, onSignedOut);
   const now = useNow();
   const [starting, setStarting] = useState<LiveStation>();
   const [receipt, setReceipt] = useState<{ station: string; player: string; receipt: Receipt }>();
@@ -77,7 +77,7 @@ function Floor({ token, demo, onSignedOut }: { token: string; demo?: Demo; onSig
     <>
       <header>
         <Sign full={live && !count("free")} />
-        {demo?.guide(stations)}
+        {demo?.guide(stations, copy)}
         <ul className="counts">
           {(Object.keys(LABEL) as Status[]).map((status) => (
             <li key={status} data-status={status}>
@@ -103,18 +103,18 @@ function Floor({ token, demo, onSignedOut }: { token: string; demo?: Demo; onSig
                     station={station}
                     secondsLeft={remaining(station.session?.secondsLeft ?? 0, station.until, now)}
                     onStart={() => setStarting(station)}
-                    onExtend={(session) => run(extendSession(token, session, 30))}
+                    onExtend={(session) => run(extendSession(post, session, 30))}
                     onEnd={(session, player) =>
-                      run(endSession(token, session).then((done) => setReceipt({ station: station.id, player, receipt: done })))
+                      run(endSession(post, session).then((done) => setReceipt({ station: station.id, player, receipt: done })))
                     }
                   />
                 ))}
-              {kind === "console" && demo?.race(stations)}
+              {kind === "console" && demo?.race(stations, post)}
             </div>
           </section>
         ))}
       </main>
-      {starting && <StartDialog token={token} station={starting} demo={!!demo} onClose={() => setStarting(undefined)} />}
+      {starting && <StartDialog post={post} station={starting} demo={!!demo} onClose={() => setStarting(undefined)} />}
       {receipt && (
         <Dialog title={`Receipt for ${receipt.player}`} className="receipt" onClose={() => setReceipt(undefined)}>
           <dl>
@@ -180,9 +180,9 @@ function Tile({ station, secondsLeft, onStart, onExtend, onEnd }: TileProps) {
   );
 }
 
-type StartProps = { token: string; station: LiveStation; demo: boolean; onClose: () => void };
+type StartProps = { post: Post; station: LiveStation; demo: boolean; onClose: () => void };
 
-function StartDialog({ token, station, demo, onClose }: StartProps) {
+function StartDialog({ post, station, demo, onClose }: StartProps) {
   const [minutes, setMinutes] = useState(60);
   const [problem, setProblem] = useState("");
   const total = price(station.centsPerHour, new Date(0), new Date(minutes * 60_000)).totalCents;
@@ -190,7 +190,7 @@ function StartDialog({ token, station, demo, onClose }: StartProps) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const player = String(new FormData(event.currentTarget).get("player"));
-    startSession(token, station.id, player, minutes).then(onClose, (error: Error) => setProblem(error.message));
+    startSession(post, station.id, player, minutes).then(onClose, (error: Error) => setProblem(error.message));
   };
   return (
     <Dialog title={`Start ${station.id}`} onClose={onClose}>

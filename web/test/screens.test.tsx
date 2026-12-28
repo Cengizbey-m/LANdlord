@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FloorMessage, Station } from "../../shared/station.ts";
+import type { Answer, FloorMessage, Station } from "../../shared/station.ts";
+import { overHttp } from "../src/api.ts";
 import { Counter } from "../src/Counter.tsx";
 import { Guide } from "../src/Guide.tsx";
 import { Kiosk } from "../src/Kiosk.tsx";
@@ -33,7 +34,7 @@ class FakeSocket {
   close() {
     this.sent.push("closed");
   }
-  says(message: FloorMessage) {
+  says(message: FloorMessage | Answer) {
     act(() => this.onmessage?.({ data: JSON.stringify(message) }));
   }
 }
@@ -144,17 +145,43 @@ describe("the counter", () => {
 describe("the demo", () => {
   const PC_02 = station("pc-02", { status: "playing", session: { id: 9, player: "M.", secondsLeft: 3600 } });
   const shown = () => screen.getByRole<HTMLAnchorElement>("link", { name: /pc-02/ }).href;
-
-  it("signs in by itself and lends the visitor the first free PC, also after it was started", () => {
-    render(<Counter demo={{ token: "open", guide: (stations) => <Guide stations={stations} />, race: () => null }} />);
+  const openDemo = () => {
+    render(<Counter demo={{ token: "open", guide: (stations, copy) => <Guide stations={stations} copy={copy} />, race: () => null }} />);
     const socket = FakeSocket.all.at(-1)!;
     act(() => socket.onopen?.());
+    return socket;
+  };
+
+  it("signs in by itself and lends the visitor the first free PC, also after it was started", () => {
+    const socket = openDemo();
     expect(socket.sent).toEqual(["open"]);
-    socket.says({ full: true, stations: [AMIRA, station("pc-02"), station("pc-03")] });
-    expect(shown()).toBe(`${location.origin}/kiosk/pc-02`);
+    socket.says({ full: true, stations: [AMIRA, station("pc-02"), station("pc-03")], copy: "one" });
+    expect(shown()).toBe(`${location.origin}/kiosk/pc-02?copy=one`);
     expect(screen.getByRole("img", { name: "QR code for the screen of pc-02" })).toBeTruthy();
     socket.says({ full: false, stations: [PC_02] });
-    expect(shown()).toBe(`${location.origin}/kiosk/pc-02`);
+    expect(shown()).toBe(`${location.origin}/kiosk/pc-02?copy=one`);
+  });
+
+  it("sends its commands to the copy that shows it the floor", async () => {
+    const socket = openDemo();
+    socket.says({ full: true, stations: [PC_02], copy: "one" });
+    await userEvent.click(tile("pc-02").getByRole("button", { name: "End" }));
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ id: 1, path: "/api/sessions/9/end" });
+    socket.says({ id: 1, status: 200, text: JSON.stringify({ minutes: 45, subtotalCents: 600, hstCents: 78, totalCents: 678 }) });
+    expect(await screen.findByRole("dialog", { name: "Receipt for M." })).toBeTruthy();
+    expect(answers).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for an answer that cannot come any more", async () => {
+    const socket = openDemo();
+    socket.says({ full: true, stations: [PC_02], copy: "one" });
+    await userEvent.click(tile("pc-02").getByRole("button", { name: "End" }));
+    act(() => socket.onclose?.({ code: 1006 }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The connection was lost. Try again in a moment.");
+    const sent = socket.sent.length;
+    await userEvent.click(tile("pc-02").getByRole("button", { name: "End" }));
+    expect(socket.sent).toHaveLength(sent);
+    expect(screen.getByRole("alert")).toBeTruthy();
   });
 });
 
@@ -167,7 +194,7 @@ describe("two counters that want the same seat", () => {
       const first = answers.mock.calls.length === 1;
       return first ? json({ message: "pc-03 already has a player" }, 409) : json({ session: 8 }, 201);
     });
-    render(<Race token="open" stations={floor} />);
+    render(<Race post={overHttp("open")} stations={floor} />);
     await userEvent.click(screen.getByRole("button", { name: "Press both" }));
     expect((await screen.findAllByRole("listitem")).map((item) => item.textContent)).toEqual([
       "Left counter: pc-03 already has a player",
@@ -181,7 +208,7 @@ describe("two counters that want the same seat", () => {
   });
 
   it("has nothing to fight for when every other PC is taken", () => {
-    render(<Race token="open" stations={[station("pc-01"), AMIRA]} />);
+    render(<Race post={overHttp("open")} stations={[station("pc-01"), AMIRA]} />);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Press both" }).disabled).toBe(true);
   });
 });
@@ -200,6 +227,15 @@ describe("the kiosk", () => {
     expect(screen.getByText(/Almost done/)).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(298_000));
     expect(screen.getByText("Ask at the counter to start")).toBeTruthy();
+  });
+});
+
+describe("the kiosk of the demo", () => {
+  it("asks until it finds the copy of the server that its counter talks to", async () => {
+    let asked = 0;
+    answers.mockImplementation(() => (++asked === 6 ? json({ id: "pc-01", centsPerHour: 800, secondsLeft: 302 }) : new Response(null, { status: 204 })));
+    render(<Kiosk station="pc-01" />);
+    expect((await screen.findByRole("timer")).textContent).toBe("5:02");
   });
 });
 

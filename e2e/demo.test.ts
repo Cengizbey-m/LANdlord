@@ -3,11 +3,11 @@ import { expect, type Page, test } from "@playwright/test";
 
 const station = (page: Page, id: string) => page.getByRole("article", { name: id, exact: true });
 
-/** The PC that the card lends to the visitor. */
-async function open(page: Page): Promise<string> {
+/** The PC that the card lends to the visitor, and the address of its screen. */
+async function open(page: Page): Promise<{ mine: string; screen: string }> {
   await page.goto("/");
-  const url = await page.getByRole("link", { name: /Open the screen/ }).getAttribute("href");
-  return url!.split("/").pop()!;
+  const screen = (await page.getByRole("link", { name: /Open the screen/ }).getAttribute("href"))!;
+  return { mine: new URL(screen).pathname.split("/").pop()!, screen };
 }
 
 async function accessible(page: Page, where: string) {
@@ -16,9 +16,9 @@ async function accessible(page: Page, where: string) {
 }
 
 test("a visitor starts a PC, its own screen goes on, and the bill comes at the end", async ({ page, context }) => {
-  const mine = await open(page);
+  const { mine, screen } = await open(page);
   const kiosk = await context.newPage();
-  await kiosk.goto(`/kiosk/${mine}`);
+  await kiosk.goto(screen);
   await expect(kiosk.getByText("Ask at the counter to start")).toBeVisible();
 
   await station(page, mine).getByRole("button", { name: "Start" }).click();
@@ -49,7 +49,7 @@ test("fits the screen, logs no errors and has nothing for axe to complain about"
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   page.on("pageerror", (error) => errors.push(error.message));
 
-  const mine = await open(page);
+  const { mine, screen } = await open(page);
   await accessible(page, "the floor");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await station(page, mine).getByRole("button", { name: "Start" }).click();
@@ -58,7 +58,7 @@ test("fits the screen, logs no errors and has nothing for axe to complain about"
   await station(page, mine).getByRole("button", { name: "End" }).click();
   await expect(page.getByRole("dialog", { name: /Receipt/ })).toBeVisible();
   await accessible(page, "the receipt");
-  await page.goto(`/kiosk/${mine}`);
+  await page.goto(screen);
   await accessible(page, "the locked screen");
   expect(errors).toEqual([]);
 });

@@ -8,8 +8,8 @@ const IDLE_MS = 15 * 60_000;
 
 export const demo: Demo = {
   token: DEMO_TOKEN,
-  guide: (stations) => <Guide stations={stations} />,
-  race: (stations) => <Race token={DEMO_TOKEN} stations={stations} />,
+  guide: (stations, copy) => <Guide stations={stations} copy={copy} />,
+  race: (stations, post) => <Race stations={stations} post={post} />,
 };
 
 /** Takes the page down when nobody has touched it for a while: a forgotten tab would keep the server awake for days. */

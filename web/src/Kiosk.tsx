@@ -4,6 +4,7 @@ import { Sign } from "./Counter.tsx";
 import { blind, clock, money, remaining, useNow } from "./time.ts";
 
 const ASK_EVERY_MS = 3000;
+const AT_ONCE = 8;
 
 /** The full-screen page on each machine. If the server is away it keeps counting down from what it last heard. */
 export function Kiosk({ station }: { station: string }) {
@@ -12,8 +13,14 @@ export function Kiosk({ station }: { station: string }) {
 
   useEffect(() => {
     const ask = async () => {
-      const response = await fetch(`/api/kiosk/${station}`);
-      if (!response.ok) return;
+      const once = () => fetch(`/api/kiosk/${station}${location.search}`);
+      let response = await once();
+      // The public demo runs in several copies, and this one does not know the screen. Many requests at once reach all of them.
+      if (response.status === 204) {
+        const all = await Promise.all(Array.from({ length: AT_ONCE }, once));
+        response = all.find(({ status }) => status === 200) ?? response;
+      }
+      if (response.status !== 200) return;
       const heard = (await response.json()) as KioskState;
       setState({ ...heard, until: performance.now() + heard.secondsLeft * 1000 });
     };

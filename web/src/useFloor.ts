@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { type FloorMessage, SIGNED_OUT, type Station } from "../../shared/station.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type Answer, type FloorMessage, SIGNED_OUT, type Station } from "../../shared/station.ts";
+import { overHttp, type Post } from "./api.ts";
+import { line } from "./line.ts";
 
 /** `until` is on the performance.now() clock, so the countdown does not depend on the time of day of this computer. */
 export type LiveStation = Station & { until: number };
@@ -11,6 +13,9 @@ const LONGEST_RETRY_MS = 10_000;
 export function useFloor(token: string, onSignedOut: () => void) {
   const [floor, setFloor] = useState<ReadonlyMap<string, LiveStation>>(new Map());
   const [live, setLive] = useState(false);
+  const [copy, setCopy] = useState<string>();
+  const direct = useRef<Post>(undefined);
+  const post = useCallback<Post>((path, body) => (direct.current ?? overHttp(token))(path, body), [token]);
   const signedOut = useRef(onSignedOut);
   useEffect(() => void (signedOut.current = onSignedOut), [onSignedOut]);
 
@@ -22,9 +27,15 @@ export function useFloor(token: string, onSignedOut: () => void) {
 
     const connect = () => {
       socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live`);
+      const { post: overLine, hear, lose } = line(socket);
       socket.onopen = () => socket.send(token);
       socket.onmessage = (event: MessageEvent<string>) => {
-        const message = JSON.parse(event.data) as FloorMessage;
+        const message = JSON.parse(event.data) as FloorMessage | Answer;
+        if ("status" in message) return hear(message);
+        if (message.copy) {
+          direct.current = overLine;
+          setCopy(message.copy);
+        }
         const now = performance.now();
         const fresh = message.stations.map((s) => [s.id, { ...s, until: now + (s.session?.secondsLeft ?? 0) * 1000 }] as const);
         setFloor((before) => new Map(message.full ? fresh : [...before, ...fresh]));
@@ -32,6 +43,7 @@ export function useFloor(token: string, onSignedOut: () => void) {
         retry = FIRST_RETRY_MS;
       };
       socket.onclose = (event) => {
+        lose();
         setLive(false);
         if (stopped) return;
         if (event.code === SIGNED_OUT) return signedOut.current();
@@ -47,5 +59,5 @@ export function useFloor(token: string, onSignedOut: () => void) {
     };
   }, [token]);
 
-  return { stations: [...floor.values()], live };
+  return { stations: [...floor.values()], live, copy, post };
 }

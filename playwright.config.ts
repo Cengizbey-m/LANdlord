@@ -13,5 +13,5 @@ export default defineConfig({
     { name: "computer", use: { viewport: { width: 1440, height: 900 } } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ],
-  webServer: { command: "node server/demo.ts", url: `http://localhost:${PORT}/healthz`, env: { PORT } },
+  webServer: { command: "node e2e/copies.ts", url: `http://localhost:${PORT}/healthz`, env: { PORT } },
 });
