@@ -55,7 +55,8 @@ jobs:
         run: |
           docker build --file Dockerfile.demo --tag demo .
           docker run --detach --name demo --read-only --memory 1g --publish 8080:8080 demo
-          curl --silent --fail --retry 20 --retry-connrefused --retry-delay 1 localhost:8080/healthz
+          # Docker opens the port before the server listens, and the first tries are cut off
+          curl --silent --fail --retry 30 --retry-all-errors --retry-delay 1 localhost:8080/healthz
           curl --silent --fail localhost:8080/api/kiosk/pc-01
           curl --silent --fail localhost:8080/ | grep --quiet '<title>LANdlord</title>'
       - name: What happened
